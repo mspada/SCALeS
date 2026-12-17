@@ -80,21 +80,9 @@ class Metrics:
 
     @cached_property
     def _critical_path(self) -> tuple:
-        """(total, transport) time of the final product that takes longest. Same rules as SupplyChain.calculate_critical_propagation_delay."""
-        ready = {}
-        for node in nx.topological_sort(self._static):
-            X, n, part = node
-            arrivals = []
-            for u in self._static.predecessors(node):
-                total, transport = ready[u]
-                time = self._static.edges[u, node]["time"]
-                arrivals.append((total + time, transport + (time if u[:2] != (X, n) else 0)))
-            if not arrivals or (X == 0 and part.startswith("(I")):
-                ready[node] = (0, 0)            # raw materials are available from the start
-            else:                               # production needs all inputs, a warehouse only one delivery
-                ready[node] = max(arrivals) if part == "(PI)" else min(arrivals)
-        top = max(node[0] for node in ready)
-        return max(value for (X, _, part), value in ready.items() if X == top and part.startswith("(O"))
+        """(total, transport) time of the final product that takes longest."""
+        ready, _ = ready_times(self._static)
+        return max(ready[node] for node in final_storages(self._static))
 
     # ---- capacity ----
 
@@ -104,23 +92,8 @@ class Metrics:
         Every final product is made at the same rate, and warehouses order equally from all their suppliers. The optimum of
         the dynamic model can be higher, because it can choose suppliers of a warehouse and favour single products.
         """
-        needed = {}                             # units that pass through a node per unit of every final product
-        limit = float("inf")
-        top = max(node[0] for node in self._static)
-        for node in reversed(list(nx.topological_sort(self._static))):
-            X, n, part = node
-            out = sum(needed[node, v] for v in self._static.successors(node))
-            if X == top and part.startswith("(O") and not self._static.out_degree(node):
-                out = 1.0
-            suppliers = list(self._static.predecessors(node))
-            for u in suppliers:
-                if part == "(PI)":
-                    needed[u, node] = out * float(self._static.nodes[node]["prod_rules"][X, n][int(u[2][2:-1])])
-                else:
-                    needed[u, node] = out / len(suppliers)
-                if needed[u, node] > 0:
-                    limit = min(limit, self._static.edges[u, node]["cap"] / needed[u, node])
-        return limit
+        needed = needed_volumes(self._static)
+        return min(self._static.edges[edge]["cap"] / volume for edge, volume in needed.items() if volume > 0)
 
     # ---- cost ----
 
@@ -144,3 +117,52 @@ class Metrics:
 def _mean(values) -> float:
     values = list(values)
     return sum(values) / len(values)
+
+
+# ---- algorithms on the static network (nodes (X, n, part) as in ScbConverter), also used by the viewer ----
+
+def final_storages(static: nx.DiGraph) -> list:
+    """The output storages of the top layer."""
+    top = max(node[0] for node in static)
+    return [node for node in static if node[0] == top and node[2].startswith("(O")]
+
+
+def ready_times(static: nx.DiGraph) -> tuple:
+    """
+    Earliest time at which the first unit can be at each node, with the same rules as
+    SupplyChain.calculate_critical_propagation_delay. Raises networkx.NetworkXUnfeasible if the network has a cycle.
+    Returns {node: (total time, transport time included in it)} and {node: predecessor that determines its time}.
+    """
+    ready, decisive = {}, {}
+    for node in nx.topological_sort(static):
+        X, n, part = node
+        arrivals = []
+        for u in static.predecessors(node):
+            total, transport = ready[u]
+            time = static.edges[u, node]["time"]
+            arrivals.append(((total + time, transport + (time if u[:2] != (X, n) else 0)), u))
+        if not arrivals or (X == 0 and part.startswith("(I")):
+            ready[node] = (0, 0)                # raw materials are available from the start
+        else:                                   # production needs all inputs, a warehouse only one delivery
+            choose = max if part == "(PI)" else min
+            ready[node], decisive[node] = choose(arrivals, key=lambda arrival: arrival[0])
+    return ready, decisive
+
+
+def needed_volumes(static: nx.DiGraph) -> dict:
+    """
+    Units that pass through each edge when one unit of every final product is made. Warehouses order equally from all
+    their suppliers. Raises networkx.NetworkXUnfeasible if the network has a cycle.
+    """
+    needed = {}
+    final = {node for node in final_storages(static) if not static.out_degree(node)}
+    for node in reversed(list(nx.topological_sort(static))):
+        X, n, part = node
+        out = 1.0 if node in final else sum(needed[node, v] for v in static.successors(node))
+        suppliers = list(static.predecessors(node))
+        for u in suppliers:
+            if part == "(PI)":
+                needed[u, node] = out * float(static.nodes[node]["prod_rules"][X, n][int(u[2][2:-1])])
+            else:
+                needed[u, node] = out / len(suppliers)
+    return needed

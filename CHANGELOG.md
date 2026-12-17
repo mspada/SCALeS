@@ -8,8 +8,11 @@
 - New: profiles with sources for every value: `automotive` (structure from published data) and the generic shapes `serial`,
   `convergent`, `divergent` and `double_pyramid`. Own profiles can be loaded from JSON files.
 - New: `calibrate()` adjusts parameters until generated networks have given properties, such as a total lead time.
+- New: `view()` writes a supply chain as an interactive HTML page: firms by layer, details on click, chains, the longest lead
+  time path, bottlenecks, search and filters. It works for `generate()`, `ScbConverter`, `SupplyChain` and saved JSON files.
 - New: `generate(...).metrics` with structure, time, capacity and cost figures. The printed report warns when `duration` is
   shorter than the total lead time and when the capacities cannot meet the demand.
+- Much faster JSON export of large networks (the results are unchanged).
 - Fixed: GLPK failed on networks in which a raw material producer has a supplier in its own layer (an input storage without
   capacity was written as `inf`).
 - New: `connectivity="repair"` links producers without supplier or customer instead of deleting them, so layers keep their

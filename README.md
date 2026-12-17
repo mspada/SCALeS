@@ -110,6 +110,20 @@ To compare times with data in days, let one time step stand for one day.
 By default, all layers keep their requested size (`connectivity="repair"`). See
 [docs/software.md](docs/software.md#generation-parameters-generate-generationparams) for this and the other options.
 
+### Viewing a network
+
+```python
+from scales import view
+
+network.view()                                  # a result of generate()
+view("supply_chains/supply_chain.json")         # any saved supply chain
+```
+
+This writes one HTML file to `networks/viewer/` and opens it in the browser. The file works offline and can be shared. It shows
+every producer and warehouse by layer; click one for its suppliers, customers, delays, costs and capacities. You can show only
+its chain or the path that sets the total lead time, and colour and filter firms, for example by delay or bottleneck. Networks
+with more than 1,500 firms open with the 400 best connected ones; the search finds all others.
+
 ### Examples
 
 `examples/` contains one runnable script per stage. Each script writes into the output folders of the repository:
@@ -121,6 +135,7 @@ By default, all layers keep their requested size (`connectivity="repair"`). See
 | `03_solve_dynamic_flow.py` | 3: solve, diagnostics, bottlenecks, changing parameters |
 | `04_perturbation_analysis.py` | 4 |
 | `generate_with_parameters.py` | 1-2 in one call with `generate()` |
+| `view_network.py` | 1-2, opens an interactive view in the browser |
 | `calibrate_lead_time.py` | 1-2: finding parameters for a given total lead time |
 | `paper_figure3_degree_distribution.py` | reproduces Figure 3 of the paper |
 

@@ -18,6 +18,7 @@ from .backbone import SupplyChainBackbone
 from .conversion import ScbConverter
 from .model import SupplyChain
 from .generation import GenerationParams, Profile, generate, GeneratedSupplyChain, calibrate
+from .viz import view
 from .analysis import SupplyChainPerturber, SupplyChainAnalyser, find_bottlenecks, print_bottlenecks
 
 __version__ = "0.2.0"
@@ -26,6 +27,7 @@ __all__ = [
     "config",
     "generate",
     "calibrate",
+    "view",
     "GenerationParams",
     "Profile",
     "GeneratedSupplyChain",

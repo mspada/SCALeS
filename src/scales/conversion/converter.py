@@ -175,7 +175,7 @@ class ScbConverter:
         elif t.startswith('(I') or t.startswith('(O'):
             if X == 0 and t.startswith('(I'):
                 return 'MATERIAL'
-            elif X == len(self._scb.size()) - 1 and t.startswith('(O'):
+            elif X == len(self._scb.original_size()) - 1 and t.startswith('(O'):
                 return 'OEM'
             else:
                 return 'LOCAL_STORAGE'

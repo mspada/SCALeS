@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCALeS viewer</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --surface: #ffffff; --plane: #f9f9f9; --ink: #191919; --ink-2: #666666; --line: #e7e7e7;
+  --firm: #257de0; --down: #f47230; --up: #00b894; --warn: #fbb315;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #191919; --plane: #0b0b0b; --ink: #efefef; --ink-2: #9c9c9c; --line: #303030;
+    --firm: #338ced; --down: #e76624; --up: #00a888;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--plane); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+button, input, select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--ink-2); }
+:focus-visible { outline: 2px solid var(--firm); outline-offset: 1px; }
+[hidden] { display: none !important; }
+
+#controls { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+#controls label { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+#controls label > * { color: var(--ink); }
+#search { width: 110px; }
+#count { width: 76px; }
+#status { margin-left: auto; color: var(--ink-2); }
+
+#main { flex: 1; display: flex; min-height: 0; }
+#stage { flex: 1; position: relative; min-width: 0; min-height: 0; background: var(--surface); overflow: hidden; }
+#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#top { cursor: grab; touch-action: none; }
+#top.over { cursor: pointer; }
+#zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; }
+#legend { position: absolute; left: 12px; bottom: 12px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; max-width: 290px; font-size: 12px; }
+#legend .key { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; color: var(--ink-2); }
+#legend svg { display: block; margin-top: 4px; touch-action: none; cursor: crosshair; }
+#legend svg text { fill: var(--ink-2); font-size: 11px; }
+#tip { position: absolute; pointer-events: none; padding: 6px 9px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 2px 8px #0003; font-size: 12px; white-space: nowrap; }
+#tip b { font-size: 13px; }
+
+#panel { width: 380px; overflow-y: auto; padding: 14px; background: var(--surface); border-left: 1px solid var(--line); }
+#panel h1, #panel h2 { margin: 0; font-size: 18px; line-height: 1.3; }
+#panel h3 { margin: 18px 0 4px; font-size: 13px; }
+#panel p { margin: 4px 0; }
+.muted { color: var(--ink-2); }
+.note { border-left: 3px solid var(--warn); padding-left: 8px; }
+.actions { display: flex; gap: 6px; margin: 10px 0; flex-wrap: wrap; }
+table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+td, th { text-align: right; padding: 3px 4px; border-bottom: 1px solid var(--line); font-weight: normal; }
+th { color: var(--ink-2); vertical-align: bottom; }
+td:first-child, th:first-child { text-align: left; }
+.facts td:first-child { color: var(--ink-2); }
+.link { border: 0; background: none; padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+#list { position: absolute; inset: 0; overflow: auto; background: var(--surface); padding: 0 12px 12px; }
+#list thead th { position: sticky; top: 0; background: var(--surface); }
+#list th button { border: 0; background: none; padding: 4px 0; color: var(--ink-2); text-align: inherit; }
+@media (max-width: 800px) {
+  #main { flex-direction: column; }
+  #panel { width: auto; height: 45%; border-left: 0; border-top: 1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<div id="controls">
+  <label>Find <input id="search" type="search" placeholder="e.g. B14" autocomplete="off"></label>
+  <label>Show
+    <select id="show">
+      <option value="all">all firms</option>
+      <option value="top">most connected firms</option>
+      <option value="path">longest lead time path</option>
+      <option value="chain">chain of selected firm</option>
+    </select>
+  </label>
+  <label id="countLabel">Firms <input id="count" type="number" min="10" step="50"></label>
+  <label id="stepsLabel">Steps
+    <select id="steps"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="99">all</option></select>
+  </label>
+  <label>Colour <select id="colour"></select></label>
+  <button id="listButton" aria-pressed="false">Table</button>
+  <span id="status" role="status"></span>
+</div>
+<div id="main">
+  <div id="stage">
+    <canvas id="base"></canvas>
+    <canvas id="top" tabindex="0" aria-label="Network of firms. Use Find or Table to select a firm with the keyboard."></canvas>
+    <div id="zoom"><button data-zoom="1.4" aria-label="Zoom in">+</button><button data-zoom="0.714" aria-label="Zoom out">−</button><button data-zoom="fit">Fit</button></div>
+    <div id="legend"></div>
+    <div id="tip" hidden></div>
+    <div id="list" hidden></div>
+  </div>
+  <aside id="panel"></aside>
+</div>
+<script type="application/json" id="data">__NETWORK_DATA__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const net = JSON.parse($("data").textContent);
+const F = net.firms, L = net.links, N = F.id.length, M = L.from.length;
+const LARGE = 1500;                     // from this many firms on, start with a selection
+const CELL = 32;                        // distance between neighbouring firms
+
+// ---- derived data ----
+const inLinks = Array.from({length: N}, () => []), outLinks = Array.from({length: N}, () => []);
+for (let k = 0; k < M; k++) { outLinks[L.from[k]].push(k); inLinks[L.to[k]].push(k); }
+F.suppliers = inLinks.map(a => a.length);
+F.customers = outLinks.map(a => a.length);
+const degree = F.suppliers.map((d, i) => d + F.customers[i]);
+const maxDegree = degree.reduce((a, b) => Math.max(a, b), 1);
+const radius = degree.map(d => 4 + 10 * Math.sqrt(d / maxDegree));
+const byId = new Map(F.id.map((id, i) => [id, i]));
+const onPath = new Set(net.path);
+const pathLinks = [];
+for (let i = 1; i < net.path.length; i++) pathLinks.push(outLinks[net.path[i - 1]].find(k => L.to[k] === net.path[i]));
+const letter = X => String.fromCharCode(65 + X);
+const layerName = X => letter(X) + (X === 0 ? " · raw materials" : X === net.layers - 1 ? " · final products" : "");
+
+const COLOURS = {
+  kind: {name: "none"},
+  time: {name: "production time", unit: "time steps"},
+  cost: {name: "production cost per unit"},
+  cap: {name: "production capacity per time step"},
+  ready: {name: "time until first unit is ready", unit: "time steps"},
+  limit: {name: "output limit (low = bottleneck)", low: true},
+  suppliers: {name: "number of suppliers"},
+  customers: {name: "number of customers"},
+};
+
+function fmt(x) {
+  if (x === null || x === undefined) return "–";
+  if (Number.isInteger(x)) return x.toLocaleString("en");
+  const a = Math.abs(x);
+  return a >= 1000 ? Math.round(x).toLocaleString("en") : a >= 0.001 ? String(+x.toPrecision(3)) : x.toExponential(1);
+}
+
+// ---- state ----
+const state = {show: N > LARGE ? "top" : "all", count: 400, steps: N > LARGE ? 1 : 2, colour: "kind", selected: null, hover: null, range: null, extra: new Set()};
+let visible = [], isVisible = new Uint8Array(N), links = [];
+let x = new Float64Array(N), y = new Float64Array(N), columns = [], bounds = [0, 0, 1, 1];
+let view = {k: 1, x: 0, y: 0};
+let scale = null;
+
+// ---- which firms are shown ----
+function reach(start, steps) {          // firms up to `steps` links upstream and downstream
+  const walk = (lists, end) => {
+    const seen = new Map([[start, 0]]);
+    let front = [start];
+    for (let s = 1; s <= steps && front.length; s++) {
+      const next = [];
+      for (const i of front) for (const k of lists[i]) { const j = end[k]; if (!seen.has(j)) { seen.set(j, s); next.push(j); } }
+      front = next;
+    }
+    return seen;
+  };
+  return {up: walk(inLinks, L.from), down: walk(outLinks, L.to)};
+}
+
+function chooseVisible() {
+  let set;
+  if (state.show === "path" && net.path.length) set = new Set(net.path);
+  else if (state.show === "chain" && state.selected !== null) {
+    const r = reach(state.selected, state.steps);
+    set = new Set([...r.up.keys(), ...r.down.keys()]);
+  } else if (state.show === "top") {    // the best connected firms of every layer, in proportion to its size
+    set = new Set([...net.path, ...state.extra]);
+    for (let X = 0; X < net.layers; X++) {
+      const layer = [];
+      for (let i = 0; i < N; i++) if (F.layer[i] === X) layer.push(i);
+      layer.sort((a, b) => degree[b] - degree[a]);
+      layer.slice(0, Math.max(5, Math.round(state.count * layer.length / N))).forEach(i => set.add(i));
+    }
+  } else set = new Set(F.id.keys());
+  visible = [...set].sort((a, b) => a - b);
+  isVisible.fill(0);
+  for (const i of visible) isVisible[i] = 1;
+  links = [];
+  for (let k = 0; k < M; k++) if (isVisible[L.from[k]] && isVisible[L.to[k]]) links.push(k);
+  if (state.show === "path") links = pathLinks.slice();
+  layout();
+}
+
+// ---- layout: one block of firms per layer, ordered so that linked firms are at a similar height ----
+function layout() {
+  if (state.show === "path") {          // a single chain: one firm after the other
+    net.path.forEach((i, r) => { x[i] = r * 4 * CELL; y[i] = 0; });
+    columns = [];
+    bounds = [-2 * CELL, -2 * CELL, (net.path.length * 4 - 2) * CELL, 2 * CELL];
+    return;
+  }
+  const layers = Array.from({length: net.layers}, () => []);
+  for (const i of visible) layers[F.layer[i]].push(i);
+  const pos = new Float64Array(N);
+  const spread = a => a.forEach((i, r) => { pos[i] = (r + 0.5) / a.length; });
+  layers.forEach(spread);
+  const neighbours = new Map(visible.map(i => [i, []]));
+  for (const k of links) if (F.layer[L.from[k]] !== F.layer[L.to[k]]) { neighbours.get(L.from[k]).push(L.to[k]); neighbours.get(L.to[k]).push(L.from[k]); }
+  for (let sweep = 0; sweep < 8; sweep++) {
+    for (const layer of sweep % 2 ? layers : [...layers].reverse()) {
+      const mean = new Map(layer.map(i => { const n = neighbours.get(i); return [i, n.length ? n.reduce((s, j) => s + pos[j], 0) / n.length : pos[i]]; }));
+      layer.sort((a, b) => mean.get(a) - mean.get(b));
+      spread(layer);
+    }
+  }
+  // number of rows for which the drawing has the proportions of the window
+  const aspect = Math.max(0.6, $("stage").clientWidth / Math.max(1, $("stage").clientHeight));
+  const largest = Math.max(...layers.map(a => a.length));
+  let rows = 8, gap = 0;
+  for (; rows < largest; rows = Math.ceil(rows * 1.1)) {
+    gap = Math.max(4, rows * Math.min(0.3, 0.6 * aspect / (net.layers - 1)));
+    if (layers.reduce((s, a) => s + Math.ceil(a.length / rows), 0) + gap * (net.layers - 1) <= rows * aspect) break;
+  }
+  // the gaps take up the width that is left
+  const height = rows * CELL, blocks = layers.reduce((s, a) => s + Math.max(1, Math.ceil(a.length / rows)), 0) * CELL;
+  gap = Math.max(gap * CELL, 3 * CELL, (height * aspect * 1.15 - blocks) / (net.layers - 1));
+  let left = 0;
+  columns = [];
+  layers.forEach((layer, X) => {
+    const cols = Math.max(1, Math.ceil(layer.length / rows)), used = Math.ceil(layer.length / cols);
+    const step = Math.min(height / Math.max(1, used), CELL * 3), offset = (height - used * step) / 2;
+    layer.forEach((i, r) => {
+      const c = r % cols, row = Math.floor(r / cols);
+      x[i] = left + c * CELL + (row % 2 && cols > 1 ? CELL / 2 : 0);
+      y[i] = offset + (row + 0.5) * step;
+    });
+    const width = (cols - 1) * CELL;
+    columns.push({X, centre: left + width / 2, shown: layer.length});
+    left += width + gap;
+  });
+  bounds = [-CELL, -CELL, left - gap + CELL, height + CELL];
+}
+
+// ---- colours ----
+let css = {}, ramp = [];
+const RAMP = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"];
+function readColours() {
+  const s = getComputedStyle(document.documentElement);
+  for (const name of ["surface", "ink", "ink-2", "line", "firm", "down", "up"]) css[name] = s.getPropertyValue("--" + name).trim();
+  // the end of the ramp for small values is close to the background
+  ramp = matchMedia("(prefers-color-scheme: dark)").matches ? [...RAMP].reverse() : RAMP;
+}
+function buildScale() {
+  state.range = null;
+  scale = null;
+  const values = F[state.colour];
+  if (!values || state.colour === "kind") return;
+  let min = Infinity, max = -Infinity;
+  for (const v of values) if (v !== null) { min = Math.min(min, v); max = Math.max(max, v); }
+  if (!(max > min)) { if (min === Infinity) return; max = min + 1; }
+  const log = min > 0 && max / min > 50;
+  const f = log ? Math.log : v => v;
+  scale = {min, max, log, values, at: v => (f(v) - f(min)) / (f(max) - f(min)), invert: p => log ? min * Math.pow(max / min, p) : min + p * (max - min)};
+}
+const stepColour = p => ramp[Math.min(ramp.length - 1, Math.floor((COLOURS[state.colour].low ? 1 - p : p) * ramp.length * 0.9999))];
+function colourOf(i) {
+  if (!scale) return css.firm;
+  const v = scale.values[i];
+  return v === null ? css.surface : stepColour(scale.at(v));
+}
+const inRange = i => !state.range || (scale.values[i] !== null && scale.values[i] >= state.range[0] && scale.values[i] <= state.range[1]);
+
+// ---- drawing ----
+const base = $("base").getContext("2d"), top_ = $("top").getContext("2d");
+let width = 0, height = 0;
+const sx = i => x[i] * view.k + view.x, sy = i => y[i] * view.k + view.y;
+const sr = i => Math.max(1.6, radius[i] * Math.min(1.6, view.k));
+
+const isBent = k => state.show !== "path" && F.layer[L.from[k]] === F.layer[L.to[k]];
+function trace(c, k) {
+  const a = L.from[k], b = L.to[k], ax = sx(a), ay = sy(a), bx = sx(b), by = sy(b);
+  const bend = isBent(k) ? 1.2 * CELL * view.k : 0;      // links within a layer bow out to the right
+  c.moveTo(ax, ay);
+  if (bend) c.bezierCurveTo(Math.max(ax, bx) + bend, ay, Math.max(ax, bx) + bend, by, bx, by);
+  else { const m = (bx - ax) * 0.45; c.bezierCurveTo(ax + m, ay, bx - m, by, bx, by); }
+}
+function drawLinks(c, list, colour, alpha, lineWidth) {
+  c.strokeStyle = colour; c.globalAlpha = alpha; c.lineWidth = lineWidth;
+  for (let i = 0; i < list.length; i += 40) {            // small batches are much faster than one long path
+    c.beginPath();
+    for (let j = i; j < Math.min(i + 40, list.length); j++) trace(c, list[j]);
+    c.stroke();
+  }
+  c.globalAlpha = 1;
+}
+function arrow(c, k, colour) {
+  const b = L.to[k], d = isBent(k) ? 1 : -1, px = sx(b) + d * (sr(b) + 1), py = sy(b);
+  c.fillStyle = colour; c.beginPath(); c.moveTo(px, py); c.lineTo(px + d * 7, py - 3.5); c.lineTo(px + d * 7, py + 3.5); c.fill();
+}
+function delay(c, k) {                  // transport delay next to a link of the path, production delay above its firms
+  const write = (text, px, py) => { c.font = "12px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "bottom"; c.fillStyle = css["ink-2"]; c.fillText(text, px, py); };
+  const a = L.from[k], b = L.to[k];
+  write("transport " + fmt(L.time[k]), (sx(a) + sx(b)) / 2, sy(a) - 5);
+  for (const i of a === net.path[0] ? [a, b] : [b]) if (F.time[i] !== null) write("production " + fmt(F.time[i]), sx(i), sy(i) - sr(i) - 8);
+}
+function drawFirm(c, i, alpha) {
+  const px = sx(i), py = sy(i), r = sr(i);
+  if (px < -20 || py < -20 || px > width + 20 || py > height + 20) return;
+  c.globalAlpha = alpha;
+  c.beginPath();
+  if (F.warehouse[i]) c.rect(px - r * 0.9, py - r * 0.9, r * 1.8, r * 1.8); else c.arc(px, py, r, 0, 7);
+  const hollow = F.warehouse[i] && !scale;
+  c.fillStyle = hollow ? css.surface : colourOf(i);
+  c.fill();
+  c.lineWidth = r > 3 ? 1.5 : 0.7;
+  c.strokeStyle = hollow ? css.firm : scale ? css["ink-2"] : css.surface;
+  if (hollow || scale || r > 3) c.stroke();
+  c.globalAlpha = 1;
+}
+function label(c, i, gap = 1) {
+  c.font = "12px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "top";
+  c.lineWidth = 3; c.strokeStyle = css.surface; c.fillStyle = css.ink;
+  c.strokeText(F.id[i], sx(i), sy(i) + sr(i) + gap); c.fillText(F.id[i], sx(i), sy(i) + sr(i) + gap);
+}
+
+let frame = 0, settle = 0;
+function draw(moving) {                 // while moving, large networks are drawn without links
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(() => {
+    const skip = moving && links.length > 4000;
+    drawBase(skip); drawTop();
+    clearTimeout(settle);
+    if (skip) settle = setTimeout(() => draw(false), 120);
+  });
+}
+function drawBase(skipLinks) {
+  base.clearRect(0, 0, width, height);
+  const focus = state.selected !== null || state.range;
+  const strength = Math.max(0.05, Math.min(0.45, 60 / Math.sqrt(links.length + 1) / 8)) * (focus ? 0.35 : 1);
+  if (!skipLinks) drawLinks(base, links, css["ink-2"], strength, 1);
+  if (state.show === "path") { drawLinks(base, links, css.ink, 1, 2); links.forEach(k => { arrow(base, k, css.ink); delay(base, k); }); }
+  let chain = null;
+  if (state.selected !== null) { const r = reach(state.selected, 99); chain = i => r.up.has(i) || r.down.has(i); }
+  const strong = visible.filter(i => inRange(i) && (!chain || chain(i)));
+  const set = new Set(strong);
+  for (const i of visible) if (!set.has(i)) drawFirm(base, i, 0.15);
+  for (const i of strong) drawFirm(base, i, 1);
+  if (CELL * view.k > 34 || visible.length <= 40) for (const i of visible) if (i !== state.selected) label(base, i);
+
+  base.font = "600 13px system-ui, sans-serif"; base.textAlign = "center"; base.textBaseline = "top";
+  let right = -Infinity;
+  for (const col of columns) {
+    const text = layerName(col.X), w = base.measureText(text).width + 12, centre = col.centre * view.k + view.x;
+    if (centre < 0 || centre > width) continue;
+    const px = Math.max(w / 2 + 2, Math.min(width - w / 2 - 2, centre));
+    if (px - w / 2 < right) continue;   // no room for this heading at the current zoom
+    right = px + w / 2;
+    base.fillStyle = css.surface; base.globalAlpha = 0.85; base.fillRect(px - w / 2, 6, w, 36); base.globalAlpha = 1;
+    base.fillStyle = css.ink; base.fillText(text, px, 8);
+    base.font = "12px system-ui, sans-serif"; base.fillStyle = css["ink-2"];
+    base.fillText(col.shown === layerCount[col.X] ? fmt(col.shown) : fmt(col.shown) + " of " + fmt(layerCount[col.X]), px, 25);
+    base.font = "600 13px system-ui, sans-serif";
+  }
+}
+function drawTop() {
+  top_.clearRect(0, 0, width, height);
+  const mark = (i, strong) => {
+    if (i === null || !isVisible[i]) return;
+    const up = inLinks[i].filter(k => isVisible[L.from[k]]), down = outLinks[i].filter(k => isVisible[L.to[k]]);
+    const alpha = strong ? Math.max(0.35, 1 - (up.length + down.length) / 200) : 0.5;
+    drawLinks(top_, up, css.up, alpha, strong ? 2 : 1.5); drawLinks(top_, down, css.down, alpha, strong ? 2 : 1.5);
+    if (strong) { up.forEach(k => arrow(top_, k, css.up)); down.forEach(k => arrow(top_, k, css.down)); }
+    const near = [...up.map(k => L.from[k]), ...down.map(k => L.to[k])];
+    near.forEach(j => drawFirm(top_, j, 1)); drawFirm(top_, i, 1);
+    top_.beginPath(); top_.arc(sx(i), sy(i), sr(i) + 4, 0, 7); top_.strokeStyle = css.ink; top_.lineWidth = 2; top_.stroke();
+    if (near.length <= 25) near.forEach(j => label(top_, j));
+    label(top_, i, 6);
+  };
+  mark(state.selected, true);
+  if (state.hover !== state.selected) mark(state.hover, false);
+}
+
+// ---- view ----
+function resize() {
+  const r = $("stage").getBoundingClientRect(), d = devicePixelRatio || 1;
+  width = r.width; height = r.height;
+  for (const c of [base, top_]) { c.canvas.width = width * d; c.canvas.height = height * d; c.setTransform(d, 0, 0, d, 0, 0); }
+}
+function fit() {
+  const [l, t, r, b] = bounds, head = 46, foot = $("legend").offsetHeight + 20;
+  view.k = Math.min((width - 40) / (r - l), (height - head - foot) / (b - t), 2.2);
+  view.x = (width - (r + l) * view.k) / 2;
+  view.y = head + (height - head - foot - (b + t) * view.k) / 2;
+}
+function zoom(factor, cx = width / 2, cy = height / 2) {
+  const k = Math.max(0.02, Math.min(8, view.k * factor)), f = k / view.k;
+  view = {k, x: cx - (cx - view.x) * f, y: cy - (cy - view.y) * f};
+  draw(true);
+}
+const layerCount = new Array(net.layers).fill(0);
+F.layer.forEach(X => layerCount[X]++);
+
+// ---- updates ----
+function refresh(newLayout) {
+  if (state.show === "chain" && state.selected === null) state.show = "all";
+  if (newLayout) chooseVisible();
+  $("show").value = state.show; $("count").value = state.count; $("steps").value = state.steps; $("colour").value = state.colour;
+  $("show").querySelector("[value=chain]").disabled = state.selected === null;
+  $("countLabel").hidden = state.show !== "top"; $("stepsLabel").hidden = state.show !== "chain";
+  $("status").textContent = (visible.length < N ? fmt(visible.length) + " of " : "") + fmt(N) + " firms, " + (links.length < M ? fmt(links.length) + " of " : "") + fmt(M) + " links";
+  drawLegend(); if (newLayout) fit(); drawPanel(); if (!$("list").hidden) drawList();
+  saveHash(); draw(false);
+}
+function select(i) {
+  const was = state.selected;
+  state.selected = i;
+  let relayout = state.show === "chain" && i !== was;
+  if (i !== null && !isVisible[i]) {    // the firm is hidden by the filter
+    if (state.show === "path") state.show = N > LARGE ? "top" : "all";
+    if (state.show === "top") state.extra.add(i);
+    relayout = true;
+  }
+  refresh(relayout);
+}
+function showChain(i) { state.selected = i; state.show = "chain"; refresh(true); }
+function saveHash() {
+  const h = new URLSearchParams();
+  if (state.selected !== null) h.set("firm", F.id[state.selected]);
+  h.set("show", state.show); h.set("colour", state.colour);
+  if (state.show === "top") h.set("count", state.count);
+  if (state.show === "chain") h.set("steps", state.steps);
+  try { history.replaceState(null, "", "#" + h); } catch (e) { /* not allowed in some embedded views */ }
+}
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (byId.has(h.get("firm"))) state.selected = byId.get(h.get("firm"));
+  if (["all", "top", "path", "chain"].includes(h.get("show"))) state.show = h.get("show");
+  if (h.get("colour") in COLOURS) state.colour = h.get("colour");
+  if (+h.get("count") > 0) state.count = +h.get("count");
+  if (["1", "2", "3", "99"].includes(h.get("steps"))) state.steps = +h.get("steps");
+  if (state.show === "path" && !net.path.length) state.show = "all";
+}
+
+// ---- small DOM helpers: text is always set as text, never as HTML ----
+function el(tag, attributes, ...children) {
+  const svg = ["svg", "rect", "text", "circle"].includes(tag);
+  const e = svg ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
+  for (const [key, value] of Object.entries(attributes || {})) {
+    if (key.startsWith("on")) e.addEventListener(key.slice(2), value); else if (value !== false) e.setAttribute(key, value);
+  }
+  e.append(...children.filter(c => c !== null && c !== undefined));
+  return e;
+}
+const count = (n, noun) => fmt(n) + " " + noun + (n === 1 ? "" : "s");
+const put = (parent, ...children) => parent.replaceChildren(...children.filter(c => c !== null && c !== undefined && c !== false && c !== 0));
+const firmButton = i => el("button", {class: "link", onclick: () => select(i)}, F.id[i]);
+const facts = rows => el("table", {class: "facts"}, ...rows.filter(Boolean).map(([a, b]) => el("tr", {}, el("td", {}, a), el("td", {}, b))));
+const grid = (head, rows) => el("table", {}, el("thead", {}, el("tr", {}, ...head.map(h => el("th", {scope: "col"}, h)))), el("tbody", {}, ...rows.map(r => el("tr", {}, ...r.map(c => el("td", {}, c))))));
+
+// ---- legend with histogram: drag to filter by value ----
+function drawLegend() {
+  const box = $("legend");
+  box.replaceChildren();
+  const icon = (shape, colour) => { const s = el("svg", {width: 12, height: 12, style: "margin:0;cursor:auto"}); s.append(shape === "line" ? el("rect", {x: 0, y: 5, width: 12, height: 2, fill: colour}) : shape === "square" ? el("rect", {x: 2, y: 2, width: 8, height: 8, fill: "none", stroke: colour, "stroke-width": 1.5}) : el("circle", {cx: 6, cy: 6, r: 5, fill: colour})); return s; };
+  const key = (shape, colour, text) => el("span", {class: "key"}, icon(shape, colour), text);
+  if (!scale) box.append(key("circle", css.firm, "producer"));
+  box.append(key("square", scale ? css["ink-2"] : css.firm, "warehouse"));
+  if (state.selected !== null) box.append(key("line", css.up, "from suppliers"), key("line", css.down, "to customers"));
+  if (!scale) { box.append(el("div", {class: "muted"}, "Larger marks have more links.")); return; }
+
+  const W = 260, H = 44, BINS = 26, counts = new Array(BINS).fill(0);
+  const bin = v => Math.min(BINS - 1, Math.floor(scale.at(v) * BINS));
+  for (const i of visible) if (scale.values[i] !== null) counts[bin(scale.values[i])]++;
+  const most = Math.max(1, ...counts), c = COLOURS[state.colour];
+  const svg = el("svg", {width: W, height: H + 16, role: "img", "aria-label": "Distribution of " + c.name});
+  counts.forEach((n, b) => {
+    const h = n ? Math.max(2, n / most * H) : 0, v = scale.invert((b + 0.5) / BINS);
+    svg.append(el("rect", {x: b * W / BINS, y: H - h, width: W / BINS - 2, height: h, fill: stepColour((b + 0.5) / BINS), stroke: css["ink-2"], "stroke-width": 0.5, opacity: !state.range || (v >= state.range[0] && v <= state.range[1]) ? 1 : 0.2}));
+  });
+  const range = state.range || [scale.min, scale.max];
+  svg.append(el("text", {x: 0, y: H + 13}, fmt(range[0])), el("text", {x: W, y: H + 13, "text-anchor": "end"}, fmt(range[1])));
+  let from = null;
+  const at = e => Math.max(0, Math.min(1, (e.clientX - svg.getBoundingClientRect().left) / W));
+  svg.addEventListener("pointerdown", e => {
+    from = at(e);
+    const up = e2 => {
+      removeEventListener("pointerup", up);
+      const to = at(e2);
+      state.range = Math.abs(to - from) < 0.02 ? null : [scale.invert(Math.min(from, to)), scale.invert(Math.max(from, to))];
+      refresh(false);
+    };
+    addEventListener("pointerup", up);
+  });
+  const matching = state.range ? visible.filter(inRange).length : 0;
+  box.append(el("div", {style: "margin-top:4px"}, c.name[0].toUpperCase() + c.name.slice(1) + (c.unit ? ", " + c.unit : "")), svg,
+    el("div", {class: "muted"}, state.range ? fmt(matching) + " firms in this range. Click to clear." : "Drag over the bars to filter" + (scale.log ? ". Logarithmic scale." : ".")));
+}
+
+// ---- panel ----
+const MAX_ROWS = 200;
+function linkTable(list, end, other) {
+  const rows = [...list].sort((a, b) => other === "Supplier" ? (L.amount[b] || 0) - (L.amount[a] || 0) : (L.cap[b] || 0) - (L.cap[a] || 0));
+  const supplier = other === "Supplier";
+  const t = grid([other, supplier ? "Units needed" : "Units per product", "Delay", "Cost", "Capacity", supplier ? "Input storage" : "Output storage"],
+    rows.slice(0, MAX_ROWS).map(k => [firmButton(end[k]), fmt(L.amount[k]), fmt(L.time[k]), fmt(L.cost[k]), fmt(L.cap[k]), fmt((supplier ? L.in_storage : L.out_storage)[k])]));
+  return rows.length > MAX_ROWS ? el("div", {}, t, el("p", {class: "muted"}, "First " + MAX_ROWS + " of " + fmt(rows.length) + ".")) : t;
+}
+function drawPanel() {
+  const p = $("panel"), i = state.selected;
+  if (i === null) {
+    const last = net.path[net.path.length - 1], warehouses = F.warehouse.reduce((a, b) => a + b, 0);
+    const limits = [];
+    F.limit.forEach((v, j) => { if (v !== null) limits.push([v, j, null]); });
+    L.limit.forEach((v, k) => { if (v !== null) limits.push([v, L.from[k], L.to[k]]); });
+    limits.sort((a, b) => a[0] - b[0]);
+    const settings = Object.entries(net.settings);
+    put(p,
+      el("h1", {}, net.name.replace(/_/g, " ")),
+      el("p", {class: "muted"}, "Click a firm for details. Double-click it to show only its chain."),
+      ...net.notes.map(n => el("p", {class: "note"}, n)),
+      facts([["Producers", fmt(N - warehouses)], ["Warehouses", fmt(warehouses)], ["Links", fmt(M)],
+        last !== undefined && ["Total lead time", fmt(F.ready[last]) + " time steps"],
+        limits.length && ["Maximum output", fmt(limits[0][0]) + " per product and time step"]]),
+      net.path.length ? el("h3", {}, "Longest lead time path") : null,
+      net.path.length ? el("p", {}, ...net.path.flatMap((j, r) => r ? [" → ", firmButton(j)] : [firmButton(j)])) : null,
+      net.path.length && state.show !== "path" ? el("div", {class: "actions"}, el("button", {onclick: () => { state.show = "path"; refresh(true); }}, "Show only this path")) : null,
+      limits.length ? el("h3", {}, "Tightest bottlenecks") : null,
+      limits.length ? el("p", {class: "muted"}, "Units of every final product per time step that this capacity allows.") : null,
+      limits.length ? grid(["Capacity", "Allows"], limits.slice(0, 8).map(([v, a, b]) => [b === null ? el("span", {}, firmButton(a), " production") : el("span", {}, firmButton(a), " → ", firmButton(b)), fmt(v)])) : null,
+      settings.length ? el("details", {style: "margin-top:18px"}, el("summary", {}, "Generation settings"), facts(settings.map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : String(v)]))) : null);
+    return;
+  }
+  const W = F.warehouse[i], chain = reach(i, 99);
+  put(p,
+    el("h2", {}, F.id[i] + (W ? " · warehouse" : " · producer")),
+    el("p", {class: "muted"}, "Layer " + layerName(F.layer[i]) + (onPath.has(i) ? ". On the longest lead time path." : "")),
+    el("div", {class: "actions"},
+      state.show === "chain" ? el("button", {onclick: () => { state.show = N > LARGE ? "top" : "all"; refresh(true); }}, "Show network") : el("button", {onclick: () => showChain(i)}, "Show only its chain"),
+      el("button", {onclick: () => select(null)}, "Clear selection")),
+    facts([
+      !W && ["Production time", fmt(F.time[i]) + " time steps"], !W && ["Production cost per unit", fmt(F.cost[i])],
+      !W && ["Production capacity per time step", fmt(F.cap[i])],
+      F.ready[i] !== null && ["First unit ready after", fmt(F.ready[i]) + " time steps"],
+      F.need[i] !== null && ["Units needed per final product", fmt(F.need[i])],
+      F.limit[i] !== null && ["Allows output of final products", fmt(F.limit[i]) + " per time step"],
+      F.raw[i] !== null && ["Raw material per unit", fmt(F.raw[i])],
+      F.storage[i] !== null && [W ? "Storage capacity" : "Final product storage", fmt(F.storage[i])],
+      ["Firms upstream, all steps", fmt(chain.up.size - 1)], ["Firms downstream, all steps", fmt(chain.down.size - 1)]]),
+    el("h3", {}, "Suppliers (" + fmt(inLinks[i].length) + ")"), inLinks[i].length ? linkTable(inLinks[i], L.from, "Supplier") : el("p", {class: "muted"}, F.layer[i] ? "None" : "None. It uses raw materials."),
+    el("h3", {}, "Customers (" + fmt(outLinks[i].length) + ")"), outLinks[i].length ? linkTable(outLinks[i], L.to, "Customer") : el("p", {class: "muted"}, "None" + (F.layer[i] === net.layers - 1 ? ". It makes final products." : "")));
+  p.scrollTop = 0;
+}
+
+// ---- table of all shown firms ----
+const COLUMNS = [["Firm", "id"], ["Layer", "layer"], ["Suppliers", "suppliers"], ["Customers", "customers"], ["Production time", "time"], ["Production cost", "cost"], ["Capacity", "cap"], ["First unit ready after", "ready"], ["Output limit", "limit"]];
+let sorting = ["id", 1];
+function drawList() {
+  const [key, dir] = sorting;
+  const value = i => key === "id" ? i : F[key][i];
+  const rows = visible.filter(inRange).sort((a, b) => { const u = value(a), v = value(b); return u === null ? (v === null ? 0 : 1) : v === null ? -1 : (u - v) * dir; });
+  const t = grid(COLUMNS.map(([name, k]) => el("button", {onclick: () => { sorting = [k, sorting[0] === k ? -sorting[1] : k === "id" || k === "limit" ? 1 : -1]; drawList(); }}, name + (k === key ? (dir > 0 ? " ↑" : " ↓") : ""))),
+    rows.slice(0, 500).map(i => COLUMNS.map(([, k]) => k === "id" ? el("span", {}, firmButton(i), F.warehouse[i] ? " warehouse" : "") : k === "layer" ? letter(F.layer[i]) : fmt(F[k][i]))));
+  $("list").replaceChildren(t, rows.length > 500 ? el("p", {class: "muted"}, "First 500 of " + fmt(rows.length) + ". Sort or filter to see others.") : "");
+}
+
+// ---- input ----
+const canvas = $("top");
+const pointers = new Map();
+let moved = false;
+function nearest(px, py) {
+  let best = null, distance = Infinity;
+  for (const i of visible) { const d = Math.hypot(sx(i) - px, sy(i) - py) - sr(i); if (d < distance) { distance = d; best = i; } }
+  return distance < 8 ? best : null;
+}
+const at = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, at(e)); if (pointers.size === 1) moved = false; });
+canvas.addEventListener("pointermove", e => {
+  const [px, py] = at(e), last = pointers.get(e.pointerId);
+  if (last) {
+    if (pointers.size === 1) { if (moved || Math.hypot(px - last[0], py - last[1]) > 3) { moved = true; view.x += px - last[0]; view.y += py - last[1]; pointers.set(e.pointerId, [px, py]); draw(true); } }
+    else {
+      const other = [...pointers].find(([id]) => id !== e.pointerId)[1], before = Math.hypot(last[0] - other[0], last[1] - other[1]);
+      moved = true; pointers.set(e.pointerId, [px, py]);
+      if (before > 0) zoom(Math.hypot(px - other[0], py - other[1]) / before, (px + other[0]) / 2, (py + other[1]) / 2);
+    }
+    $("tip").hidden = true;
+    return;
+  }
+  const i = nearest(px, py);
+  canvas.classList.toggle("over", i !== null);
+  if (i !== state.hover) { state.hover = i; drawTop(); }
+  const tip = $("tip");
+  tip.hidden = i === null;
+  if (i !== null) {
+    const c = COLOURS[state.colour];
+    tip.replaceChildren(el("b", {}, F.id[i]), F.warehouse[i] ? " warehouse" : "", el("br"), count(F.suppliers[i], "supplier") + ", " + count(F.customers[i], "customer"),
+      ...(scale ? [el("br"), el("b", {}, fmt(scale.values[i])), " " + c.name] : []));
+    tip.style.left = Math.min(px + 14, width - tip.offsetWidth - 6) + "px";
+    tip.style.top = Math.min(py + 14, height - tip.offsetHeight - 6) + "px";
+  }
+});
+const release = e => {
+  const click = pointers.delete(e.pointerId) && !moved && e.type === "pointerup";
+  if (click) { const i = nearest(...at(e)); if (i !== state.selected) select(i); }
+};
+canvas.addEventListener("pointerup", release);
+canvas.addEventListener("pointercancel", release);
+canvas.addEventListener("pointerleave", () => { if (state.hover !== null) { state.hover = null; drawTop(); } $("tip").hidden = true; });
+canvas.addEventListener("dblclick", e => { const i = nearest(...at(e)); if (i !== null && state.show !== "chain") showChain(i); });
+canvas.addEventListener("wheel", e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), ...at(e)); }, {passive: false});
+$("zoom").addEventListener("click", e => { const z = e.target.dataset.zoom; if (z === "fit") { fit(); draw(false); } else if (z) zoom(+z); });
+
+$("show").addEventListener("change", e => { state.show = e.target.value; state.extra.clear(); if (state.selected !== null && state.show === "top") state.extra.add(state.selected); refresh(true); });
+$("count").addEventListener("change", e => { state.count = Math.max(10, Math.min(N, Math.round(+e.target.value) || 400)); refresh(true); });
+$("steps").addEventListener("change", e => { state.steps = +e.target.value; refresh(true); });
+$("colour").addEventListener("change", e => { state.colour = e.target.value; buildScale(); refresh(false); });
+$("search").addEventListener("change", e => {
+  const id = e.target.value.trim().toUpperCase();
+  if (!id) return;
+  if (byId.has(id)) { e.target.value = id; select(byId.get(id)); } else $("status").textContent = "There is no firm " + id + ".";
+});
+$("listButton").addEventListener("click", () => { const open = $("list").hidden; $("list").hidden = !open; $("listButton").setAttribute("aria-pressed", open); if (open) drawList(); });
+addEventListener("keydown", e => { if (e.key === "Escape" && state.selected !== null) select(null); });
+new ResizeObserver(() => { resize(); fit(); draw(false); }).observe($("stage"));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { readColours(); refresh(false); });
+
+// ---- start ----
+document.title = net.name.replace(/_/g, " ") + " · SCALeS viewer";
+for (const [key, c] of Object.entries(COLOURS)) if (key === "kind" || F[key].some(v => v !== null)) $("colour").append(el("option", {value: key}, c.name));
+if (!net.path.length) $("show").querySelector("[value=path]").remove();
+readColours(); readHash(); resize(); buildScale(); refresh(true);
+</script>
+</body>
+</html>

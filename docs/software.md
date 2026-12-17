@@ -44,6 +44,8 @@ src/scales/
 │   ├── bottlenecks.py      stoichiometric bottleneck ranking
 │   └── diagnostics.py      LP constraint reports, flow and slack-variable tables
 └── viz/
+    ├── viewer.py           view(): interactive HTML page of a static network
+    ├── viewer.html         the page itself (layout, drawing, interaction), without external libraries
     ├── visualiser.py       NetworkVisualizer (png, svg, dot, window)
     └── drawing.py          drawings of the static and dynamic SupplyChain networks
 ```
@@ -140,6 +142,20 @@ seeds give the same results. `generate()` gives other instances for the same see
 - links within a layer cannot form cycles, which happens in `SupplyChainBackbone`, above all in large networks;
 - one number for `alpha` scales the effects of `gamma` and `delta` instead of replacing them;
 - stage 2 uses its own seed (`conversion_seed`), derived from `seed`. Set it to vary costs and delays on a fixed structure.
+
+## Interactive viewer (`view`)
+
+`view(x)` accepts the result of `generate()`, an `ScbConverter`, a `SupplyChain` or the path of a JSON file. It writes one HTML
+file (default `networks/viewer/`) and opens it, unless `open_browser=False`. The file contains the data of the network.
+
+- The page shows firms, not the internal storages. Their capacities appear in the details of a firm.
+- **Show** selects the firms: all, the best connected ones of every layer, the longest lead time path, or the chain of the selected
+  firm up to a number of steps. The selection is part of the address (`#firm=B14&show=chain`), so a view can be bookmarked.
+- **Colour** shows a property of the firms. Drag over the bars of the legend to filter by its value.
+- "Output limit" is the number of units of every final product per time step that a capacity allows (see `max_output`).
+- Delays, costs and capacities come from the static network. Results of the optimisation are not shown yet.
+- For networks with circular supply relationships, which only `SupplyChainBackbone` used directly can create, lead times and
+  output limits are left out.
 
 ## Data structures
 

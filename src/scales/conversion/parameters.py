@@ -23,7 +23,7 @@ def out_degree(scb, node, out_edges) -> int:
     Computes the outdegree for a backbone node.
     Returns 1 for the top layer nodes (OEMs) since they export final demand.
     """
-    if node[0] == len(scb.size()) - 1:
+    if node[0] == len(scb.original_size()) - 1:
         return 1
     return len(out_edges[node])
 

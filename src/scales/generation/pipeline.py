@@ -89,6 +89,11 @@ class GeneratedSupplyChain:
         """Builds the dynamic model (stage 3) with duration, supply and demand from the parameters. Does not solve it."""
         return SupplyChain.from_converter(self.converter, **{**_section(self.params, "simulation"), **overrides})
 
+    def view(self, filename: str = None, open_browser: bool = True) -> str:
+        """Opens an interactive view in the browser and returns the path of its HTML file. See `scales.view`."""
+        from ..viz import view
+        return view(self, filename, open_browser)
+
     def __str__(self) -> str:
         r = self.report
         suppliers = r["suppliers_per_firm"]
