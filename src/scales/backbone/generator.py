@@ -9,6 +9,7 @@ import math
 from ..verboser import Verboser
 from .. import config
 from .warehouse import inject_warehouses, prune_warehouses
+from .connectivity import repair_links, repair_warehouse_links, fit_beta, one_way
 
 
 """
@@ -66,6 +67,22 @@ During initialisation, may take several arguments described below.
     -betawout (float): the beta for outdegree of a warehouses.
         Default is inherited from the global beta parameter, which defaults to 2.
 
+The following arguments are used by `scales.generate`, which is the simplest way to set them. Without them, nothing changes:
+    - connectivity (str, 'repair', 'prune' or 'regenerate'): how to treat vertices without a supplier or customer. 
+        Replaces `prune` and `integrity`.
+        'repair' adds the missing link to each of them, so that all layers keep their size (see backbone/connectivity.py).
+        'prune' deletes them, like prune=True. 
+        'regenerate' is like prune=True with integrity='partial', so it uses vratio.
+    - suppliers_per_firm (float): chooses beta such that producers have this many suppliers on average. 
+        Needs connectivity='repair'. Values given in a beta dictionary are kept.
+    - max_attempts (int): raises an error when the integrity condition is not met after this many attempts. 
+        Default is no limit.
+    - link_same_index (bool): allows links between vertices with the same index in different layers, such as A0 -> B0.
+        Default is False, which reproduces earlier results.
+    - one_way_layers (bool): links within a layer follow a random order of its vertices, so the graph has no cycles.
+        Two vertices are linked with the same probability as before. 
+        Default is False, which reproduces earlier results.
+
 Once initialised, provides several methods. The most useful is:
     - draw(filename): draws a visual representation of the graph according to the output (png, svg, dot or window).
         Default filename is networks/backbones/backbone (see scales.config).
@@ -95,6 +112,28 @@ class SupplyChainBackbone:
 
         self.weights, self._size, self._alpha, self._beta, prune, integrity, vratio, verbose, self._output = self._parse_kwargs(kwargs=kwargs)
 
+        repair = False
+        self.repaired_links = 0
+        self._link_same_index = kwargs.get('link_same_index', False)
+        self._one_way_layers = kwargs.get('one_way_layers', False)
+        max_attempts = kwargs.get('max_attempts', None)
+        connectivity = kwargs.get('connectivity', None)
+        if connectivity is not None:
+            if connectivity not in ('repair', 'prune', 'regenerate'):
+                raise ValueError(f"connectivity must be 'repair', 'prune' or 'regenerate', not {connectivity!r}.")
+            repair = connectivity == 'repair'
+            prune = not repair
+            integrity = 'partial' if connectivity == 'regenerate' else 'none'
+
+        if kwargs.get('suppliers_per_firm') is not None:
+            if not repair:
+                raise ValueError("suppliers_per_firm needs connectivity='repair', because pruning changes the density.")
+            pinned = kwargs['beta'] if isinstance(kwargs.get('beta'), dict) else {}
+            fitted = fit_beta(self.weights, self._alpha, kwargs['suppliers_per_firm'], pinned, self._one_way_layers)
+            self._beta = {pair: pinned.get(pair, fitted) for pair in self._beta}
+            self._betawin = kwargs.get('betawin', fitted)
+            self._betawout = kwargs.get('betawout', fitted)
+
         num_attempts = 1 
 
         with Verboser(verbose, f"Generating SCB (Supply Chain Backbone) graph ({num_attempts} attempt{'s' if num_attempts > 1 else ''} -- {0:.2f}s)") as verboser:
@@ -102,6 +141,8 @@ class SupplyChainBackbone:
             if not prune:
                 self._generate()
                 self._edge_number = self.edge_number()
+                if repair:
+                    self.repaired_links = repair_links(self)
                 verboser.terminate(f"SCB (Supply Chain Backbone) graph successfully generated ({time.time()-start:.2f}s).")
             else: 
                 while True:
@@ -112,6 +153,10 @@ class SupplyChainBackbone:
                         or integrity == 'partial' and (np.array(self.size()) / np.array(self._size) >= vratio).all() \
                         or integrity == 'full' and (np.array(self.size()) == np.array(self._size) ).all():
                         break
+                    if max_attempts is not None and num_attempts >= max_attempts:
+                        raise RuntimeError(
+                            f"No backbone kept enough vertices in every layer after {num_attempts} attempts (last attempt: "
+                            f"{self.size()} of {self._size}). Increase beta, lower vratio or use connectivity='repair'.")
                     num_attempts += 1
                     verboser.update(f"Generating SCB (Supply Chain Backbone) graph ({num_attempts} attempt{'s' if num_attempts > 1 else ''} -- {time.time()-start:.2f}s)")
                 verboser.terminate(f"SCB (Supply Chain Backbone) graph successfully generated. ({num_attempts} attempt{'s' if num_attempts > 1 else ''} -- {time.time()-start:.2f}s)")    
@@ -119,6 +164,8 @@ class SupplyChainBackbone:
             self.warehouse()
             if prune:
                 self.prune_warehouse(verbose=verbose)
+            elif repair:
+                repair_warehouse_links(self)
             self._edge_number = self.edge_number()
 
     def original_size(self) -> list[int]:
@@ -247,21 +294,27 @@ class SupplyChainBackbone:
                             weightsA=wX, weightsB=wY, 
                             alpha=self._alpha[(X,Y)], beta=self._beta[(X,Y)],
                             indexA=X, indexB=Y))
+        # position of every vertex in the random order of its layer; None allows links in both directions
+        self._rank = {node: self._np_rng.random() for node, _ in nodes} if self._one_way_layers else None
         for (X, wX) in enumerate(self.weights):
             edges.extend(self._edges_from_weights(
                             weightsA=wX, weightsB=wX, 
                             alpha=self._alpha[(X,X)], beta=self._beta[(X,X)],
-                            indexA=X, indexB=X))
+                            indexA=X, indexB=X,
+                            rank=[self._rank[(X, n)] for n in range(len(wX))] if self._rank else None))
         self.network = nx.DiGraph()
         self.network.add_nodes_from(nodes)
         self.network.add_edges_from(edges)
 
     # helper methods
-    def _adj_matrix_from_weights(self, weightsA: list[float], weightsB: list[float], alpha: float, beta: float) -> np.ndarray:
+    def _adj_matrix_from_weights(self, weightsA: list[float], weightsB: list[float], alpha: float, beta: float, keep_diagonal: bool = False, rank: list[float] = None) -> np.ndarray:
         """Computes a random adjacency matrix between two sets of nodes using standard Zipf probabilities."""
         proba_adj_matrix = alpha * np.minimum(beta * np.outer( weightsA, weightsB) / (len(weightsA) + len(weightsB)), 1)
+        if rank is not None:
+            proba_adj_matrix = one_way(proba_adj_matrix, rank, rank)
         adj_matrix = self._np_rng.binomial(n=1, p=proba_adj_matrix, size=proba_adj_matrix.shape)
-        np.fill_diagonal(adj_matrix, 0)
+        if not keep_diagonal:
+            np.fill_diagonal(adj_matrix, 0)
         return adj_matrix
     
     @staticmethod
@@ -271,10 +324,11 @@ class SupplyChainBackbone:
                    (indexB, b) if indexB is not None else b ) \
                    for (a, b) in list(zip(*adj_matrix.nonzero())) ]
     
-    def _edges_from_weights(self, weightsA: list[float], weightsB: list[float], alpha: float, beta: float, indexA: int = None, indexB: int = None) -> list[tuple]:
+    def _edges_from_weights(self, weightsA: list[float], weightsB: list[float], alpha: float, beta: float, indexA: int = None, indexB: int = None, rank: list[float] = None) -> list[tuple]:
         """Generates a list of random layer-to-layer or layer-self edges based on node weight parameters."""
         return SupplyChainBackbone._edges_from_adj_matrix( 
-                        adj_matrix=self._adj_matrix_from_weights(weightsA=weightsA, weightsB=weightsB, alpha=alpha, beta=beta),
+                        adj_matrix=self._adj_matrix_from_weights(weightsA=weightsA, weightsB=weightsB, alpha=alpha, beta=beta,
+                                                               keep_diagonal=self._link_same_index and indexA != indexB, rank=rank),
                         indexA=indexA,
                         indexB=indexB)
     

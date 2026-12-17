@@ -8,6 +8,8 @@ layers 1..L-2 and connected with direction-specific multipliers betawin (incomin
 import numpy as np
 import networkx as nx
 
+from .connectivity import one_way
+
 
 def inject_warehouses(scb) -> None:
     """Generates additional warehouse nodes in `scb.network` and connects them with direction-aware beta weights."""
@@ -41,6 +43,8 @@ def inject_warehouses(scb) -> None:
         # w_id is used for formatting the node name as W{w_id}
         nodes_wh.append( ((l, n), {'layer': l, 'weight': weight, 'top_layer': l==n_layers-1, 'bot_layer': l==0, 'type': 'W', 'w_id': i + 1}) )
         L_sizes[l] += 1
+        if scb._rank is not None:
+            scb._rank[(l, n)] = scb._np_rng.random()
 
     scb.network.add_nodes_from(nodes_wh)
 
@@ -78,6 +82,10 @@ def inject_warehouses(scb) -> None:
             else:
                 denom = 2 * L_sizes[X]
                 proba = scb._alpha[(X,X)] * np.minimum(beta_matrix * np.outer(weightsA, weightsB) / denom, 1) if denom > 0 else np.zeros((len(weightsA), len(weightsB)))
+
+            if X == Y and scb._rank is not None:
+                rank = [scb._rank[n] for n in nodesA]
+                proba = one_way(proba, rank, rank)
 
             adj = scb._np_rng.binomial(n=1, p=proba, size=proba.shape)
             if X == Y:

@@ -32,7 +32,7 @@ dev = ["pytest"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-scales = ["model/lp/*.mod"]
+scales = ["model/lp/*.mod", "generation/profiles/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

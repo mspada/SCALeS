@@ -1,0 +1,127 @@
+{
+  "description": "Supply network of one car maker, based on published data about Toyota",
+  "parameters": {
+    "shape": {
+      "value": [
+        16040,
+        22334,
+        2306,
+        1
+      ],
+      "source": [
+        "tdb2024"
+      ],
+      "note": "Companies in Toyota's supply chain in Japan, November 2024: tier 3 and beyond, tier 2, tier 1, and Toyota itself. The bottom layer combines all tiers from 3 on, so it contains more than raw material producers. The shape with its largest tier in the middle agrees with kito2014."
+    },
+    "tau": {
+      "value": 2.4,
+      "source": [
+        "rolf2026",
+        "perera2018"
+      ],
+      "note": "Exponent of the total degree in the global automotive network of MarkLines: 2.41 (rolf2026). Other automotive networks: 2.02 (Guangzhou), 2.52 (India), 3.32 (China, simulated) (perera2018). In the model, the exponent of the weights sets that of the degrees approximately."
+    },
+    "suppliers_per_firm": {
+      "value": 3.7,
+      "source": [
+        "arora2021",
+        "tdb2024"
+      ],
+      "note": "Derived: 4756 links / 2120 firms = 2.24 links per firm (arora2021), divided by the share of firms above the bottom layer in tdb2024 (24641 / 40681 = 0.61). It combines two data sets with different coverage, so it is an estimate."
+    }
+  },
+  "reference_data": {
+    "links_per_firm": {
+      "value": 2.24,
+      "source": [
+        "arora2021"
+      ],
+      "note": "4756 links / 2120 firms, Toyota network from MarkLines, extracted in 2015."
+    },
+    "average_path_length": {
+      "value": 2.01,
+      "source": [
+        "arora2021"
+      ]
+    },
+    "cycles": {
+      "value": 0,
+      "source": [
+        "arora2021",
+        "rolf2026"
+      ],
+      "note": "The Toyota network contains no cycles (arora2021). In the global network, only 68 of 76986 firms are in the largest strongly connected component (rolf2026)."
+    },
+    "degree_exponent_in": {
+      "value": 1.89,
+      "source": [
+        "rolf2026"
+      ],
+      "note": "Number of suppliers. The authors find that a log-normal distribution fits better."
+    },
+    "degree_exponent_out": {
+      "value": 2.92,
+      "source": [
+        "rolf2026"
+      ],
+      "note": "Number of customers. The authors find that a log-normal distribution fits better."
+    },
+    "inventory_upper_tiers": {
+      "value": 12,
+      "unit": "days of supply",
+      "source": [
+        "rolf2026"
+      ],
+      "note": "Mean for tiers 0-1 (standard deviation 5), an assumption of the authors based on illustrative ranges by Alicke et al. (2020)."
+    },
+    "inventory_lower_tiers": {
+      "value": 35,
+      "unit": "days of supply",
+      "source": [
+        "rolf2026"
+      ],
+      "note": "Mean for deeper tiers (standard deviation 5), same basis."
+    },
+    "total_lead_time": {
+      "value": 44.2,
+      "unit": "days",
+      "source": [
+        "lean"
+      ],
+      "note": "Single teaching example: windshield wiper, from the steel service centre to the distribution centre of the car maker. 30.9 days in plants, 13.3 days in transport."
+    }
+  },
+  "sources": {
+    "tdb2024": {
+      "citation": "Teikoku Databank (2024). Survey of supply chain trends in the automotive industry, December 2024 (in Japanese). Estimated companies that depend on the car maker for at least 1% of their sales; from tier 3 on, only companies with sales below 50 billion yen.",
+      "url": "https://www.tdb.co.jp/report/industry/20241223-automotive-sc/"
+    },
+    "arora2021": {
+      "citation": "Arora, S., Brintrup, A. (2021). How does the position of firms in the supply chain affect their performance? An empirical study. Applied Network Science 6:19.",
+      "url": "https://doi.org/10.1007/s41109-021-00364-9"
+    },
+    "rolf2026": {
+      "citation": "Rolf, B., Inoue, H., Lang, S. (2026). Agent-based disruption simulation on an edge-level product-annotated supply network of the automotive industry. arXiv:2611.01706 (preprint).",
+      "url": "https://arxiv.org/abs/2611.01706"
+    },
+    "perera2018": {
+      "citation": "Perera, S. S., Bell, M. G. H., Bliemer, M. C. J. (2018). Network science approach to modelling emergence and topological robustness of supply networks: a review and perspective. arXiv:1803.09913. Table 3.",
+      "url": "https://arxiv.org/abs/1803.09913"
+    },
+    "kito2014": {
+      "citation": "Kito, T., Brintrup, A., New, S., Reed-Tsochas, F. (2014). The structure of the Toyota supply network: an empirical analysis. Saïd Business School working paper. Cited here as summarised in perera2018.",
+      "url": "https://doi.org/10.2139/ssrn.2412512"
+    },
+    "lean": {
+      "citation": "Lean Enterprise Institute. Seeing the Whole: wiper value stream, current state.",
+      "url": "https://lean.org/wp-content/uploads/2021/01/seeing-the-whole-parts-1-5-all-vsm.pdf"
+    }
+  },
+  "limitations": [
+    "Costs, capacities, delays, storage and bills of materials are the defaults of the model. No published values specific to the industry were found that could be transferred directly.",
+    "The data describes one car maker, mostly in Japan. Other car makers may have other structures.",
+    "Commercial databases such as MarkLines miss many firms and relationships, above all below tier 1, and over-represent large firms (rolf2026). The real density may therefore differ.",
+    "kito2014 reports that the Toyota network is not scale-free. The model uses a power law with a cut-off, which limits the size of hubs.",
+    "The model has one exponent for suppliers and customers together and cannot reproduce the different exponents of the two."
+  ]
+}

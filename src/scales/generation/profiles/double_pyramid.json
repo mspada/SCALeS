@@ -1,0 +1,17 @@
+{
+  "description": "Few raw materials and final producers, with the largest number of producers in the middle",
+  "parameters": {
+    "shape": {
+      "value": [
+        1,
+        2,
+        4,
+        2,
+        1
+      ]
+    },
+    "delta": {
+      "value": 0
+    }
+  }
+}

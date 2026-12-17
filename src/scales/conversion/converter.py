@@ -116,11 +116,12 @@ class ScbConverter:
         # Inject self._output here
         self.draw_static_graph(supply_chain=self._supplychain, output=self._output, filename=filename, rng=self._std_rng)
 
-    def to_json(self, filename: str = None, verbose=False) -> str:
+    def to_json(self, filename: str = None, verbose=False, metadata: dict = None) -> str:
         """
         Writes the description of the converted supply chain into the file with desired filename.
         - `filename` (str): Output path for the JSON file. Default is supply_chains/supply_chain.json.
         - `verbose` (bool): Logs output progress if True.
+        - `metadata` (dict): Extra top-level entries for the JSON file, for example how the instance was generated.
         Returns the path of the written file.
         """
         if filename is None:
@@ -129,6 +130,7 @@ class ScbConverter:
             start = time.time() 
 
             json_data, num_nodes, num_edges = self._json_data(verboser)
+            json_data.update(metadata or {})
 
             mid = time.time()
             verboser.update(f"Converting SCB (Supply Chain Backbone) graph...\n   -- Dumping data... ({num_nodes} nodes; {num_edges} edges)")

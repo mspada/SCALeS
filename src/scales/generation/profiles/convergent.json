@@ -1,0 +1,16 @@
+{
+  "description": "Many raw materials are combined into few final products, as in assembly",
+  "parameters": {
+    "shape": {
+      "value": [
+        8,
+        4,
+        2,
+        1
+      ]
+    },
+    "delta": {
+      "value": 0
+    }
+  }
+}

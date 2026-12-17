@@ -67,6 +67,35 @@ sc.find_optimum()
 print(f"Total cost: {sc.cost():.2f}, total production: {sc.production():.2f}")
 ```
 
+### Choosing parameters
+
+`generate()` runs stages 1 and 2 in one call. Every setting is optional, and unknown names or invalid values raise an error:
+
+```python
+from scales import generate, GenerationParams, Profile
+
+result = generate(firms=200, tiers=5, suppliers_per_firm=3, seed=1)     # plain-language settings
+result = generate(size=[10, 20, 10, 1], beta={(2, 3): 10}, t_cost_base=80, seed=1)   # every expert parameter
+
+result = generate("automotive", firms=500, seed=1)                      # values from published data, see below
+
+print(result)                       # requested and actual properties
+path = result.to_json()             # supply_chains/supply_chain.json, including the parameters
+sc = result.to_supply_chain()       # stage 3
+
+print(GenerationParams().describe())            # all parameters with default values and descriptions
+params = GenerationParams.from_json(path)       # the parameters of an existing instance
+result = generate(params, seed=2)               # same settings, another random instance
+```
+
+**Profiles** contain parameter values for an industry or a typical network shape. `print(Profile.load("automotive"))` shows
+each value with its source and the limitations. Available are `automotive` and the generic shapes `serial`, `convergent`,
+`divergent` and `double_pyramid`. The structure of `automotive` comes from published data; its costs, capacities and delays are
+still the defaults of the model. Your own profiles are JSON files: `generate("path/to/profile.json")`.
+
+By default, all layers keep their requested size (`connectivity="repair"`). See
+[docs/software.md](docs/software.md#generation-parameters-generate-generationparams) for this and the other options.
+
 ### Examples
 
 `examples/` contains one runnable script per stage. Each script writes into the output folders of the repository:
@@ -77,6 +106,7 @@ print(f"Total cost: {sc.cost():.2f}, total production: {sc.production():.2f}")
 | `02_convert_to_supply_chain.py` | 1-2, writes `supply_chains/example_mid.json` |
 | `03_solve_dynamic_flow.py` | 3: solve, diagnostics, bottlenecks, changing parameters |
 | `04_perturbation_analysis.py` | 4 |
+| `generate_with_parameters.py` | 1-2 in one call with `generate()` |
 | `paper_figure3_degree_distribution.py` | reproduces Figure 3 of the paper |
 
 ```bash
@@ -90,6 +120,7 @@ python examples/01_generate_backbone.py
 ├── src/scales/          the Python package (see docs/software.md)
 │   ├── backbone/        stage 1
 │   ├── conversion/      stage 2
+│   ├── generation/      generate() and GenerationParams: stages 1-2 in one call
 │   ├── model/           stage 3, including the LP model (model/lp/)
 │   ├── analysis/        stage 4 and diagnostics
 │   ├── viz/             drawing helpers
@@ -121,6 +152,8 @@ Tests that need GLPK are skipped when `glpsol` is not available.
 - The "bootstrap phase" (ramp-up of production means, assembly lines coming online) described in the paper's introduction is out of scope; the model covers steady-state production only.
 - Network-size reduction for the dynamic flow expansion (paper §3.6) is not yet implemented; the full static network is replicated for every time step.
 - Linear costs only; concave/convex cost functions (paper §3.7) would need a MILP formulation.
+- Known issue: when a top-layer producer (OEM) supplies another one, the output for the other OEM also receives final demand, so
+  demand is counted more than once. See [docs/software.md](docs/software.md#known-issue-links-between-oems).
 - Minimum delivery contracts (lower bounds on output arcs, paper §3.1) are not part of the reference implementation.
 
 ## Citing

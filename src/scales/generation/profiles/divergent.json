@@ -1,0 +1,16 @@
+{
+  "description": "Few raw materials become many final products, as in process industries",
+  "parameters": {
+    "shape": {
+      "value": [
+        1,
+        2,
+        4,
+        8
+      ]
+    },
+    "delta": {
+      "value": 0
+    }
+  }
+}

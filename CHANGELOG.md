@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- New: `generate()` runs stages 1 and 2 in one call and reports requested and actual properties.
+- New: `GenerationParams` holds all generation parameters in one validated object that can be saved and loaded. Plain-language
+  settings `firms`, `tiers` and `suppliers_per_firm` are available next to the parameters of the paper.
+- New: profiles with sources for every value: `automotive` (structure from published data) and the generic shapes `serial`,
+  `convergent`, `divergent` and `double_pyramid`. Own profiles can be loaded from JSON files.
+- New: `connectivity="repair"` links producers without supplier or customer instead of deleting them, so layers keep their
+  requested size. It is the default of `generate()`.
+- Networks from `generate()` have no circular supply relationships: links within a layer go in one direction only.
+- `SupplyChainBackbone` accepts `connectivity`, `suppliers_per_firm`, `max_attempts`, `link_same_index` and
+  `one_way_layers`. Without them, its results are unchanged.
+- `ScbConverter.to_json()` accepts `metadata`.
+
 ## 0.2.0
 
 New version: massively updated, better documented and refactored.

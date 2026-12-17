@@ -21,10 +21,16 @@ src/scales/
 ├── config.py               binary discovery (glpsol, neato) and output folders
 ├── backbone/
 │   ├── generator.py        SupplyChainBackbone: layered Chung-Lu with truncated power law (Alg. 1), pruning (Alg. 2)
-│   └── warehouse.py        warehouse injection with split β (Alg. 3, §2.3)
+│   ├── warehouse.py        warehouse injection with split β (Alg. 3, §2.3)
+│   └── connectivity.py     repair as an alternative to pruning, choice of β for a given density
 ├── conversion/
 │   ├── converter.py        ScbConverter: backbone → static network (Fig. 5, 8) → JSON
 │   └── parameters.py       one function per distribution of §3.5
+├── generation/
+│   ├── params.py           GenerationParams: all parameters, validated, as one object
+│   ├── profile.py          Profile: parameter values of an industry with their sources
+│   ├── profiles/           built-in profiles (JSON)
+│   └── pipeline.py         generate(): stages 1 and 2 in one call
 ├── model/
 │   ├── supplychain.py      SupplyChain: time expansion (Fig. 6, 7), parameter getters/setters, cost/production
 │   ├── ampl.py             export of the dynamic network as AMPL data
@@ -52,6 +58,59 @@ call `scales.config.set_glpsol(path)` / `set_neato(path)`.
 Default outputs go below the current working directory. To change this, set `SCALES_OUTPUT_DIR` or call
 `scales.config.set_output_root(path)`. Any explicit `filename` argument is used exactly as given.
 
+## Generation parameters (`generate`, `GenerationParams`)
+
+`generate()` takes a `GenerationParams` object, keyword arguments, or both. It returns a `GeneratedSupplyChain` with the
+`params` used, the `backbone`, the `converter` and a `report`. `print(GenerationParams().describe())` lists all parameters.
+
+**Plain-language settings** are translated into the parameters of the paper:
+
+| Setting | Meaning | Sets |
+| --- | --- | --- |
+| `firms`, `tiers`, `shape` | Number of producers and layers. `shape` gives the relative layer sizes, by default those of the car industry built into the model. `params.with_(firms=...)` scales an existing `size` and keeps its shape | `size` |
+| `suppliers_per_firm` | Mean number of suppliers of producers above layer 0. This is an expected value, so single instances vary around it. Warehouses are not counted. Entries of a `beta` dictionary stay fixed | `beta` |
+
+**`connectivity`** decides what happens to producers without a supplier or customer:
+
+| Value | Behaviour |
+| --- | --- |
+| `"repair"` (default) | They get the missing link, drawn with the model's own edge probabilities. Layers and warehouses keep their requested number. The degree distribution differs from the paper: no producer has degree 0, and at low densities many links come from the repair (see `repaired_links` in the report) |
+| `"prune"` | They are deleted (§2.2, Algorithm 2), so layers become smaller than requested |
+| `"regenerate"` | As `"prune"`, repeated until each layer keeps the fraction `vratio`, with at most `max_attempts` attempts |
+
+**Links within a layer** (`delta`) follow a random order of the layer's producers and warehouses, so a supplier never
+depends on its own customer. Published automotive networks have (almost) no cycles either (see the `automotive` profile).
+Every supplier delivers a required input, so producers in such a cycle could never start. Two
+producers are linked with the same probability as in the paper; only the direction is restricted.
+
+**Profiles** (`Profile`, `generate("automotive")`) are JSON files in `generation/profiles/`, or anywhere else when loaded by
+path. Every value can have a `source` and a `note`; values without a source are marked as such when the profile is printed:
+
+```json
+{
+  "description": "My industry",
+  "parameters": {
+    "shape": {"value": [50, 30, 10, 2], "source": ["survey"], "note": "Firms per tier in 2025"},
+    "t_cost_base": {"value": 80}
+  },
+  "reference_data": {"total_lead_time": {"value": 40, "unit": "days", "source": ["survey"]}},
+  "sources": {"survey": {"citation": "...", "url": "..."}},
+  "limitations": ["..."]
+}
+```
+
+Parameters that are not listed keep the defaults of the model. `reference_data` holds published figures that no parameter sets
+directly. The generator does not use them; they are there to compare results with. To add a built-in profile, put its file into
+`generation/profiles/`.
+
+**Differences from calling the classes directly.** `SupplyChainBackbone` and `ScbConverter` behave as before, so earlier
+seeds give the same results. `generate()` gives other instances for the same seed, because:
+- it repairs instead of pruning by default;
+- producers with the same index in different layers can be linked (`A0 → B0`), which `SupplyChainBackbone` excludes;
+- links within a layer cannot form cycles, which happens in `SupplyChainBackbone`, above all in large networks;
+- one number for `alpha` scales the effects of `gamma` and `delta` instead of replacing them;
+- stage 2 uses its own seed (`conversion_seed`), derived from `seed`. Set it to vary costs and delays on a fixed structure.
+
 ## Data structures
 
 ### Backbone (`SupplyChainBackbone.network`, a `networkx.DiGraph`)
@@ -76,13 +135,25 @@ Every production vertex `P` becomes the nodes `P(I0)…P(Ik)` (one input storage
 (production input, which carries the production rule), `P(PO)` (production output) and `P(O0)…P(Om)` (one output
 storage per consumer). A warehouse vertex `W` becomes a single node `W(W)`.
 
-The JSON file has two keys:
+The JSON file has these main keys:
 - `nodes`: `{name: {"type", "rule", "layer", "storage_cap"?, "backbone_id"}}`, where `type` is one of
   `MATERIAL` (input storage in layer 0, receives supply), `OEM` (output storage in the top layer, receives demand),
   `LOCAL_STORAGE`, `PRODUCTION_INPUT`, `PRODUCTION_OUTPUT` or `WAREHOUSE`. `rule` maps every input storage of a
   `PRODUCTION_INPUT` node to the number of units needed per output unit (§3.1).
 - `edges`: a list of `{"from", "to", "cost", "cap", "time", "backbone_id"}`. Arcs between storages of different
   vertices are transport arcs (§3.5.6-3.5.8). The `PI → PO` arc is the production arc (§3.5.2-3.5.4).
+- `generation` (only for `generate()`): the `params`, the `report` and the `scales_version`. Stage 3 ignores it.
+
+#### Known issue: links between OEMs
+
+`ScbConverter` gives every output storage in the top layer the type `OEM`, and every `OEM` node receives the full demand. If
+the top-layer producer `D0` supplies `D1` (a link within the top layer, see `delta`), the storage `D0(O0)` that ships to `D1`
+is therefore also treated as a final product. An OEM that supplies two others receives the demand twice. An OEM that supplies
+others also has no separate output storage for its own final product.
+
+This affects networks with at least two OEMs, from `SupplyChainBackbone` and from `generate()`. It is not fixed yet, because a
+fix changes existing instances. To avoid it, allow no links within the top layer, for example with
+`delta=[0.05, 0.05, 0.05, 0]` for four layers.
 
 ### Dynamic network (`SupplyChain._network`)
 
@@ -95,6 +166,8 @@ and `backorder`.
 
 - **New backbone features**: add keyword arguments in `SupplyChainBackbone._parse_kwargs` and the corresponding
   step in `_generate` or in a new module next to `warehouse.py`.
+- **New generation parameters**: add a field to `GenerationParams`. Fields of the `conversion` and `simulation` sections are
+  passed on by name; backbone parameters are translated in `_backbone_arguments` in `generation/pipeline.py`.
 - **Different parameter distributions**: change or add functions in `conversion/parameters.py`; the converter
   passes its own random generator, so seeded runs stay reproducible.
 - **Other solvers**: `SupplyChain.to_ampl_data()` returns the complete AMPL data for `model/lp/supplychain-lp-model.mod`,

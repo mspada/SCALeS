@@ -1,0 +1,23 @@
+{
+  "description": "One producer per layer, without warehouses (use size=[1, 1, ...] for another length)",
+  "parameters": {
+    "size": {
+      "value": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "gamma": {
+      "value": 50,
+      "note": "Rules out links that skip a layer."
+    },
+    "w": {
+      "value": 0
+    },
+    "delta": {
+      "value": 0
+    }
+  }
+}
