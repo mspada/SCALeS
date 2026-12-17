@@ -10,6 +10,7 @@ import numpy as np
 from ..backbone import SupplyChainBackbone
 from ..conversion import ScbConverter
 from ..model import SupplyChain
+from .metrics import Metrics
 from .params import GenerationParams, SECTIONS
 
 
@@ -25,6 +26,11 @@ def generate(params: Union[GenerationParams, str] = None, **settings) -> "Genera
     Compared with calling SupplyChainBackbone directly, layers keep their requested size by default (connectivity='repair'),
     links within a layer never form a cycle, and producers with the same index in different layers can be linked.
     """
+    return build(resolve_params(params, settings))
+
+
+def resolve_params(params: Union[GenerationParams, str, None], settings: dict) -> GenerationParams:
+    """Combines a parameter object or profile name with additional settings."""
     if isinstance(params, str):
         params = GenerationParams.from_profile(params)
     if params is None:
@@ -33,7 +39,11 @@ def generate(params: Union[GenerationParams, str] = None, **settings) -> "Genera
         raise TypeError(f"params must be a GenerationParams object or the name of a profile, not {type(params).__name__}.")
     elif settings:
         params = params.with_(**settings)
+    return params
 
+
+def build(params: GenerationParams, backbone: SupplyChainBackbone = None) -> "GeneratedSupplyChain":
+    """Runs stages 1 and 2. An existing `backbone` with the same backbone parameters and seed is used instead of a new one."""
     # Always store the seeds, so that every result can be reproduced.
     seed = params.seed if params.seed is not None else secrets.randbits(32)
     conversion_seed = params.conversion_seed
@@ -42,7 +52,8 @@ def generate(params: Union[GenerationParams, str] = None, **settings) -> "Genera
         conversion_seed = int(np.random.SeedSequence([seed, 1]).generate_state(1)[0])
     params = params.with_(seed=seed, conversion_seed=conversion_seed)
 
-    backbone = SupplyChainBackbone(**_backbone_arguments(params))
+    if backbone is None:
+        backbone = SupplyChainBackbone(**_backbone_arguments(params))
     emptied = [X for X, size in enumerate(_producers_per_layer(backbone)) if size == 0]
     if emptied:
         raise RuntimeError(f"Pruning removed every producer of layer(s) {emptied}. Increase beta or use connectivity='repair'.")
@@ -57,11 +68,13 @@ class GeneratedSupplyChain:
     - params (GenerationParams): the parameters used, including the seeds.
     - backbone (SupplyChainBackbone), converter (ScbConverter): the results of stages 1 and 2, for example for drawing.
     - report (dict): requested and actual properties. `print(result)` shows them as text.
+    - metrics (Metrics): more properties such as total_lead_time, see METRICS. `print(result.metrics)` shows all of them.
     """
 
     def __init__(self, params: GenerationParams, backbone: SupplyChainBackbone, converter: ScbConverter):
         self.params, self.backbone, self.converter = params, backbone, converter
         self.report = _report(params, backbone)
+        self.metrics = Metrics(backbone, converter._supplychain)
 
     def to_json(self, filename: str = None) -> str:
         """
@@ -89,6 +102,12 @@ class GeneratedSupplyChain:
             + (" (chosen for suppliers_per_firm)" if suppliers["requested"] is not None else ""),
             f"  links                 {r['links']}, of which {r['repaired_links']} added by repair",
         ]
+        lead_time, duration = self.metrics.total_lead_time, self.params.duration
+        late = f" (duration={duration} is too short: final products are not finished in time)" if lead_time >= duration else ""
+        lines.append(f"  total lead time       {lead_time} time steps{late}")
+        output, demand = self.metrics.max_output, float(np.mean(self.params.demand))
+        short = f" (the capacities cannot meet the demand of {demand:g})" if output < demand else ""
+        lines.append(f"  maximum output        {output:.3g} per final product and time step{short}")
         return "\n".join(lines)
 
 

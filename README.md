@@ -93,6 +93,20 @@ each value with its source and the limitations. Available are `automotive` and t
 `divergent` and `double_pyramid`. The structure of `automotive` comes from published data; its costs, capacities and delays are
 still the defaults of the model. Your own profiles are JSON files: `generate("path/to/profile.json")`.
 
+**Calibration** finds parameter values for properties that no parameter sets directly. `calibrate()` adjusts them until the
+average of several networks matches your targets:
+
+```python
+from scales import calibrate
+
+result = calibrate("automotive", {"total_lead_time": 44, "transport_share": 0.3}, firms=100)
+print(result)                                  # targets, results and adjusted parameters
+network = generate(result.params, seed=1)
+print(network.metrics)                         # lead time, costs, links per firm, ...
+```
+
+To compare times with data in days, let one time step stand for one day.
+
 By default, all layers keep their requested size (`connectivity="repair"`). See
 [docs/software.md](docs/software.md#generation-parameters-generate-generationparams) for this and the other options.
 
@@ -107,6 +121,7 @@ By default, all layers keep their requested size (`connectivity="repair"`). See
 | `03_solve_dynamic_flow.py` | 3: solve, diagnostics, bottlenecks, changing parameters |
 | `04_perturbation_analysis.py` | 4 |
 | `generate_with_parameters.py` | 1-2 in one call with `generate()` |
+| `calibrate_lead_time.py` | 1-2: finding parameters for a given total lead time |
 | `paper_figure3_degree_distribution.py` | reproduces Figure 3 of the paper |
 
 ```bash
@@ -154,6 +169,10 @@ Tests that need GLPK are skipped when `glpsol` is not available.
 - Linear costs only; concave/convex cost functions (paper §3.7) would need a MILP formulation.
 - Known issue: when a top-layer producer (OEM) supplies another one, the output for the other OEM also receives final demand, so
   demand is counted more than once. See [docs/software.md](docs/software.md#known-issue-links-between-oems).
+- Known issue: with the default parameters, capacities are far too small for the default demand. See
+  [docs/software.md](docs/software.md#known-issue-capacities-and-demand). Planned: an option in `generate()` that sizes every
+  producer's capacity to the volume its customers need plus a margin, next to the formula of the paper (§3.5.2). To be discussed:
+  the margin, whether transport and storage capacities follow the same rule, and how the volume of warehouses is split.
 - Minimum delivery contracts (lower bounds on output arcs, paper §3.1) are not part of the reference implementation.
 
 ## Citing

@@ -441,7 +441,8 @@ class SupplyChain(AmplExportMixin, DiagnosticsMixin, DrawingMixin):
         for i, t in product(nodes, range(duration-1)):
             node_type = nodes[i]['type']
             if node_type not in ("PRODUCTION", "PRODUCTION_INPUT", "PRODUCTION_OUTPUT"):
-                storage_cap = float(nodes[i].get('storage_cap', float("inf")))
+                # no capacity means unlimited; 1e9 as for arcs, because GLPK cannot read "inf"
+                storage_cap = min(1e9, float(nodes[i].get('storage_cap', 1e9)))
                 self._network.add_edge( (i, t), (i, t+1), cap=storage_cap, cost=TO_SELF_PENALTY )
                     
         # add all 'real' edges

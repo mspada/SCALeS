@@ -118,6 +118,8 @@
     }
   },
   "limitations": [
+    "Published times are in days. They can be compared with the model if one time step stands for one day.",
+    "With the default delays, networks of 100 firms need about 70 time steps from raw material to final product, and larger ones more. Use calibrate() to adjust the delays, or set a longer duration.",
     "Costs, capacities, delays, storage and bills of materials are the defaults of the model. No published values specific to the industry were found that could be transferred directly.",
     "The data describes one car maker, mostly in Japan. Other car makers may have other structures.",
     "Commercial databases such as MarkLines miss many firms and relationships, above all below tier 1, and over-represent large firms (rolf2026). The real density may therefore differ.",

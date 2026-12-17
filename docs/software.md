@@ -30,7 +30,9 @@ src/scales/
 │   ├── params.py           GenerationParams: all parameters, validated, as one object
 │   ├── profile.py          Profile: parameter values of an industry with their sources
 │   ├── profiles/           built-in profiles (JSON)
-│   └── pipeline.py         generate(): stages 1 and 2 in one call
+│   ├── pipeline.py         generate(): stages 1 and 2 in one call
+│   ├── metrics.py          measurable properties of a generated supply chain
+│   └── calibration.py      calibrate(): parameters for given properties
 ├── model/
 │   ├── supplychain.py      SupplyChain: time expansion (Fig. 6, 7), parameter getters/setters, cost/production
 │   ├── ampl.py             export of the dynamic network as AMPL data
@@ -103,6 +105,34 @@ Parameters that are not listed keep the defaults of the model. `reference_data` 
 directly. The generator does not use them; they are there to compare results with. To add a built-in profile, put its file into
 `generation/profiles/`.
 
+**Metrics** (`generate(...).metrics`) are measurable properties of one network. `METRICS` describes all of them, and
+`print(result.metrics)` shows their values. `total_lead_time` is the time until the final product that takes longest is finished
+when every input has to be made first. It grows with the number of firms: the production delay depends on the number of
+suppliers, so an OEM with 200 suppliers alone needs about 100 time steps with the default parameters.
+
+**Calibration** (`calibrate(params, targets, ...)`) multiplies parameters by a factor until the average over several networks
+(`networks=20`) is within `tolerance` (5 %) of the targets:
+
+| Target | Adjusted by default |
+| --- | --- |
+| `links_per_firm`, `suppliers_per_firm` | `suppliers_per_firm` |
+| `average_path_length` | `gamma` |
+| `hub_share` | `tau` |
+| `production_time` | `pdelay_l`, `pdelay_c` |
+| `transport_time`, `transport_share` | `t_layer_penalty` |
+| `total_lead_time` | `pdelay_l`, `pdelay_c`, `t_layer_penalty` |
+| `production_cost` | `pcost_base` |
+| `transport_cost` | `t_cost_base` |
+
+- `vary={"total_lead_time": "pdelay_l"}` selects other parameters. Parameters of two targets may overlap but not be identical.
+- With a profile, `targets` can be a list of names from its `reference_data`: `calibrate("automotive", ["total_lead_time"])`.
+- The result holds the calibrated `params`, the averages before and after, and a check with networks that were not used for the
+  calibration. Single networks vary around the average.
+- Not every target can be reached. Every delay is at least one time step, for example, which sets a lower limit for the lead
+  time. `calibrate()` then issues a warning and returns the closest result it found.
+- Results depend on the size of the network, so calibrate with the number of firms that you generate later.
+- The model has no unit of time. To use data in days, let one time step stand for one day, and set `duration` accordingly.
+
 **Differences from calling the classes directly.** `SupplyChainBackbone` and `ScbConverter` behave as before, so earlier
 seeds give the same results. `generate()` gives other instances for the same seed, because:
 - it repairs instead of pruning by default;
@@ -154,6 +184,18 @@ others also has no separate output storage for its own final product.
 This affects networks with at least two OEMs, from `SupplyChainBackbone` and from `generate()`. It is not fixed yet, because a
 fix changes existing instances. To avoid it, allow no links within the top layer, for example with
 `delta=[0.05, 0.05, 0.05, 0]` for four layers.
+
+#### Known issue: capacities and demand
+
+With the default parameters, the capacities cannot meet the default demand of 10 units per time step. Of 40 networks each from
+the `automotive` (30, 100 and 500 firms) and `serial` profiles and the default settings (100 firms), none could. The median
+`max_output` of `automotive` is 0.19 units per time step with 30 firms and 0.0175 with 100. The dynamic model is still solved,
+but most of the demand remains as `backorder`.
+
+The reason is that production capacity depends on the number of customers (§3.5.2), while the volume needed depends on the bills
+of materials, which multiply from layer to layer (§3.5.1). With the Zipf exponent `a=2`, very large quantities are common.
+`max_output` in the report of `generate()` shows the limit of a network. It can be raised with a larger `c_base` (proportionally)
+or a larger `a` (smaller quantities), or `demand` can be set below it.
 
 ### Dynamic network (`SupplyChain._network`)
 

@@ -2,6 +2,8 @@
 
 from .params import GenerationParams
 from .profile import Profile
+from .metrics import METRICS
 from .pipeline import generate, GeneratedSupplyChain
+from .calibration import calibrate, Calibration
 
-__all__ = ["GenerationParams", "Profile", "generate", "GeneratedSupplyChain"]
+__all__ = ["GenerationParams", "Profile", "generate", "GeneratedSupplyChain", "METRICS", "calibrate", "Calibration"]
